@@ -5,7 +5,7 @@ import { GoogleGenAI } from '@google/genai'
 // Files in api/_lib are not deployed as routes by Vercel.
 // =====================================================
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -129,9 +129,18 @@ async function generateJson(prompt) {
     })
   } catch (error) {
     console.error('Gemini API error:', error?.message || error)
+
+    // Show the real reason while developing locally only.
+    // In production the message stays generic so internals are not leaked.
+    const detail =
+      process.env.NODE_ENV === 'production'
+        ? ''
+        : String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300)
+
     throw new ApiError(
       502,
-      'The AI service could not complete the request. Try again in a moment.'
+      'The AI service could not complete the request.' +
+        (detail ? ` Details: ${detail}` : ' Try again in a moment.')
     )
   }
 
