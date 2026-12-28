@@ -114,33 +114,109 @@ export const NO_INVENTION =
 // Gemini call
 // -----------------------------------------------------
 
+// Google sometimes answers 503 ("high demand") or 429 for a moment.
+// Retry once on the same model, then try an optional fallback model.
+const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || ''
+
+function isTransient(error) {
+  const status = Number(error?.status ?? error?.code)
+  if ([429, 500, 503, 504].includes(status)) return true
+  return /UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED/i.test(
+    String(error?.message || '')
+  )
+}
+
+// Gemini 3 models "think" before answering and default to the slowest
+// level. These tasks are simple writing jobs, so use a low level.
+// Override with GEMINI_THINKING_LEVEL (minimal, low, medium, high),
+// or set it to an empty value to leave the model's default.
+function buildConfig(model) {
+  const config = { responseMimeType: 'application/json' }
+
+  if (/^gemini-3/.test(model)) {
+    const level = process.env.GEMINI_THINKING_LEVEL ?? 'low'
+    if (level) config.thinkingConfig = { thinkingLevel: level }
+    // Google recommends the default temperature for Gemini 3 models
+  } else {
+    config.temperature = 0.6
+  }
+
+  return config
+}
+
+// A stalled connection must fail fast instead of hanging forever.
+const REQUEST_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 25000
+
+function withTimeout(promise, ms) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(Object.assign(new Error('Request timed out'), { timedOut: true })),
+      ms
+    )
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
 async function generateJson(prompt) {
   const ai = getClient()
-  let response
 
-  try {
-    response = await ai.models.generateContent({
-      model: MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.6,
-      },
-    })
-  } catch (error) {
-    console.error('Gemini API error:', error?.message || error)
+  const models = [MODEL]
+  if (FALLBACK_MODEL && FALLBACK_MODEL !== MODEL) models.push(FALLBACK_MODEL)
 
+  let response = null
+  let lastError = null
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2 && !response; attempt++) {
+      try {
+        response = await withTimeout(
+          ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: buildConfig(model),
+          }),
+          REQUEST_TIMEOUT_MS
+        )
+      } catch (error) {
+        lastError = error
+        console.error(
+          `Gemini API error (${model}, attempt ${attempt + 1}):`,
+          error?.message || error
+        )
+        if (!isTransient(error)) break
+        if (attempt === 0) await sleep(800)
+      }
+    }
+
+    if (response || !isTransient(lastError)) break
+  }
+
+  if (!response) {
     // Show the real reason while developing locally only.
-    // In production the message stays generic so internals are not leaked.
     const detail =
       process.env.NODE_ENV === 'production'
         ? ''
-        : String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300)
+        : String(lastError?.message || lastError)
+            .replace(/\s+/g, ' ')
+            .slice(0, 300)
 
+    if (lastError?.timedOut) {
+      throw new ApiError(
+        504,
+        'The AI took too long to respond. Check your internet connection and try again.'
+      )
+    }
+
+    const busy = isTransient(lastError)
     throw new ApiError(
-      502,
-      'The AI service could not complete the request.' +
-        (detail ? ` Details: ${detail}` : ' Try again in a moment.')
+      busy ? 503 : 502,
+      (busy
+        ? 'Google\'s AI is busy right now. Please try again in a moment.'
+        : 'The AI service could not complete the request.') +
+        (detail ? ` Details: ${detail}` : '')
     )
   }
 
