@@ -216,7 +216,7 @@ async function generateJson(prompt) {
       }
     }
 
-    if (response || !isTransient(lastError)) break
+    if (response || (!isTransient(lastError) && !lastError?.timedOut)) break
   }
 
   if (!response) throw toApiError(lastError)
@@ -251,6 +251,11 @@ async function generateJson(prompt) {
 // -----------------------------------------------------
 
 const IDLE_TIMEOUT_MS = Number(process.env.GEMINI_IDLE_TIMEOUT_MS) || 20000
+
+// Gemini normally starts answering within a few seconds. If it does not,
+// give up on that model quickly and let the backup model try.
+const FIRST_WORD_TIMEOUT_MS =
+  Number(process.env.GEMINI_FIRST_WORD_TIMEOUT_MS) || 15000
 
 // If something fails after text has started flowing, the HTTP status
 // can no longer change, so the error is appended to the text instead.
@@ -288,7 +293,7 @@ async function streamText(prompt, res) {
             contents: prompt,
             config: buildConfig(model, { json: false }),
           }),
-          REQUEST_TIMEOUT_MS
+          FIRST_WORD_TIMEOUT_MS
         )
 
         iterator = stream[Symbol.asyncIterator]()
@@ -297,7 +302,7 @@ async function streamText(prompt, res) {
         for (;;) {
           const { value, done } = await withTimeout(
             iterator.next(),
-            received ? IDLE_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+            received ? IDLE_TIMEOUT_MS : FIRST_WORD_TIMEOUT_MS
           )
           if (done) break
 
@@ -340,7 +345,7 @@ async function streamText(prompt, res) {
       }
     }
 
-    if (!isTransient(lastError)) break
+    if (!isTransient(lastError) && !lastError?.timedOut) break
   }
 
   throw toApiError(lastError)
