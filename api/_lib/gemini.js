@@ -160,6 +160,13 @@ function withTimeout(promise, ms) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+function errorCode(error) {
+  const direct = Number(error?.status ?? error?.code)
+  if (Number.isFinite(direct) && direct > 0) return direct
+  const match = String(error?.message || '').match(/"code"\s*:\s*(\d{3})/)
+  return match ? Number(match[1]) : null
+}
+
 // Turns a failed Gemini call into a user-facing ApiError.
 function toApiError(error) {
   // Show the real reason while developing locally only.
@@ -175,12 +182,29 @@ function toApiError(error) {
     )
   }
 
+  const code = errorCode(error)
+  const tag = code ? ` (error ${code})` : ''
+
+  // Quota and rate limits need a different fix than a temporary overload
+  const quota =
+    code === 429 || /RESOURCE_EXHAUSTED|quota/i.test(String(error?.message || ''))
+  if (quota) {
+    return new ApiError(
+      429,
+      'Google says the request limit for your API key was reached. ' +
+        'Wait a minute and try again, or check your usage and plan in Google AI Studio.' +
+        tag +
+        (detail ? ` Details: ${detail}` : '')
+    )
+  }
+
   const busy = isTransient(error)
   return new ApiError(
     busy ? 503 : 502,
     (busy
       ? "Google's AI is busy right now. Please try again in a moment."
       : 'The AI service could not complete the request.') +
+      tag +
       (detail ? ` Details: ${detail}` : '')
   )
 }
