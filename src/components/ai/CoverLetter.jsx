@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { streamAi } from "../../utils/aiClient"
 import { resumeToText } from "../../utils/resumeText"
+import SaveResult from "./SaveResult"
 import {
   ErrorNote, Field, Panel, RunButton, inputClass,
 } from "./shared"
@@ -163,7 +164,7 @@ function CoverLetter({ resume }) {
               rows={18}
               className={inputClass}
             />
-            <div className="mt-3 flex items-center gap-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={copy}
@@ -182,6 +183,15 @@ function CoverLetter({ resume }) {
                   ? "Writing your letter..."
                   : "Check every detail before sending."}
               </span>
+            </div>
+
+            <div className="mt-3">
+              <SaveResult
+                kind="cover_letter"
+                title={`Cover letter - ${role || company || "general"}`.slice(0, 160)}
+                content={{ letter, company, role, tone }}
+                disabled={loading}
+              />
             </div>
           </Panel>
         )}

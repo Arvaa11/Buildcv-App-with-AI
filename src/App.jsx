@@ -9,6 +9,13 @@ import Builder from "./pages/Builder";
 import Preview from "./pages/Preview";
 
 const AITools = lazy(() => import("./pages/AITools"));
+const Login = lazy(() => import("./pages/Login"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const SharedResume = lazy(() => import("./pages/SharedResume"));
+
+const pageFallback = (
+  <div className="pt-32 text-center text-sm text-gray-500">Loading...</div>
+);
 
 // =====================================================
 // BUILDCV — INITIAL CV FORM STATE
@@ -81,6 +88,20 @@ function App() {
                 <AITools />
               </Suspense>
             }
+          />
+
+          {/* Accounts, saved resumes, public share links */}
+          <Route
+            path="/login"
+            element={<Suspense fallback={pageFallback}><Login /></Suspense>}
+          />
+          <Route
+            path="/dashboard"
+            element={<Suspense fallback={pageFallback}><Dashboard /></Suspense>}
+          />
+          <Route
+            path="/r/:slug"
+            element={<Suspense fallback={pageFallback}><SharedResume /></Suspense>}
           />
 
           {/* Fallback for unknown routes */}

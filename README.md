@@ -358,3 +358,26 @@ The summary writer, experience improver, and cover letter stream their text, so 
 - Suggestions are never applied automatically; the user picks one.
 - Each route validates and caps its input, and allows 10 requests per minute per IP. This limit is per server instance, so use a shared store such as Upstash Redis if you need a strict limit.
 - Scores are AI estimates, not output from a real applicant tracking system.
+
+## Accounts, saved resumes and share links
+
+Optional. With Supabase connected, people can create accounts, save several resumes, share a read-only public link, and keep their cover letters, ATS matches and reviews. Without it the site works as before and the account buttons are hidden.
+
+### Setup
+
+1. Create a free project at supabase.com.
+2. Open **SQL Editor**, paste all of `supabase/schema.sql`, and run it. It is safe to run again.
+3. Open **Authentication → URL Configuration**. Set **Site URL** to your live address and add your live address and `http://localhost:5173` under **Redirect URLs** (end each with `/**`).
+4. Open **Project Settings → API** and copy the **Project URL** and the **anon / publishable** key.
+5. Put them in `.env` locally, and in Vercel under Environment Variables, then redeploy:
+   ```
+   VITE_SUPABASE_URL=...
+   VITE_SUPABASE_ANON_KEY=...
+   ```
+
+### How it is protected
+
+- The two keys above are public by design. Row-level security in `supabase/schema.sql` makes each person's rows visible only to them.
+- Visitors cannot read any table. A shared resume opens only through its secret code, and only while sharing is on.
+- Each person is limited to 25 resumes and 300 saved AI results.
+- Never put the `service_role` key in this project.

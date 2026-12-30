@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { callAi } from "../../utils/aiClient"
 import { resumeToText } from "../../utils/resumeText"
+import SaveResult from "./SaveResult"
 import {
   ErrorNote, Field, Panel, RunButton, ScoreBar, inputClass,
 } from "./shared"
@@ -119,6 +120,12 @@ function ResumeReview({ resume }) {
                 ))}
               </ol>
             </Panel>
+
+            <SaveResult
+              kind="resume_review"
+              title={`Resume review - ${result.score}/100`}
+              content={result}
+            />
           </>
         )}
       </div>

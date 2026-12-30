@@ -1,11 +1,13 @@
 import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
+import { useAuth } from "../context/useAuth"
 
 function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
   const location = useLocation()
   const navigate = useNavigate()
+  const auth = useAuth()
 
   const navLinks = [
     { label: "Templates", id: "templates" },
@@ -13,6 +15,9 @@ function Navbar() {
     { label: "How It Works", id: "how-it-works" },
     { label: "Pricing", id: "pricing" },
     { label: "AI Tools", id: "ai-tools" },
+    ...(auth.enabled && !auth.loading
+      ? [{ label: auth.user ? "My resumes" : "Log in", id: "account" }]
+      : []),
   ]
 
   // =====================================================
@@ -33,6 +38,12 @@ function Navbar() {
     // AI Tools is its own page, not a section on the homepage
     if (id === "ai-tools") {
       navigate("/ai-tools")
+      return
+    }
+
+    // Account link goes to the dashboard, or to login when logged out
+    if (id === "account") {
+      navigate(auth.user ? "/dashboard" : "/login")
       return
     }
 

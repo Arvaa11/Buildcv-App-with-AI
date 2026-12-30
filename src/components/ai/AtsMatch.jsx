@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { callAi } from "../../utils/aiClient"
 import { resumeToText } from "../../utils/resumeText"
+import SaveResult from "./SaveResult"
 import {
   Chips, ErrorNote, Field, Panel, RunButton, ScoreBar, inputClass,
 } from "./shared"
@@ -103,6 +104,12 @@ function AtsMatch({ resume }) {
                 </ul>
               </Panel>
             )}
+
+            <SaveResult
+              kind="ats_match"
+              title={`ATS match - ${result.score}/100`}
+              content={{ ...result, jobExcerpt: jobDescription.slice(0, 300) }}
+            />
           </>
         )}
       </div>

@@ -26,6 +26,7 @@ import References from "../components/builder/References"
 
 import ResumePreview from "../components/ResumePreview"
 import DownloadPDF from "../components/builder/DownloadPDF"
+import CloudSave from "../components/cloud/CloudSave"
 
 // =====================================================
 // STORAGE
@@ -901,6 +902,11 @@ function Builder() {
             </div>
 
             <div className="flex shrink-0 items-center gap-3">
+
+              <CloudSave
+                formData={formData}
+                template={selectedTemplate}
+              />
 
               <div className="hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 lg:block">
 
