@@ -348,6 +348,10 @@ All AI features use Google Gemini through serverless routes in `/api`, so the AP
 
 Optional: set `GEMINI_MODEL` to change the model (default `gemini-2.5-flash`).
 
+### Streaming
+
+The summary writer, experience improver, and cover letter stream their text, so the first words appear within a couple of seconds and fill in live. The ATS match and resume review return one complete JSON result, so they show a loading state until finished.
+
 ### Privacy and limits
 
 - Name, summary, experience, education, skills, and projects are sent to Gemini. Email, phone, links, and the profile photo are not.

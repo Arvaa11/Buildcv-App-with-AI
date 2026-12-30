@@ -130,8 +130,8 @@ function isTransient(error) {
 // level. These tasks are simple writing jobs, so use a low level.
 // Override with GEMINI_THINKING_LEVEL (minimal, low, medium, high),
 // or set it to an empty value to leave the model's default.
-function buildConfig(model) {
-  const config = { responseMimeType: 'application/json' }
+function buildConfig(model, { json = true } = {}) {
+  const config = json ? { responseMimeType: 'application/json' } : {}
 
   if (/^gemini-3/.test(model)) {
     const level = process.env.GEMINI_THINKING_LEVEL ?? 'low'
@@ -159,6 +159,31 @@ function withTimeout(promise, ms) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Turns a failed Gemini call into a user-facing ApiError.
+function toApiError(error) {
+  // Show the real reason while developing locally only.
+  const detail =
+    process.env.NODE_ENV === 'production'
+      ? ''
+      : String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300)
+
+  if (error?.timedOut) {
+    return new ApiError(
+      504,
+      'The AI took too long to respond. Check your internet connection and try again.'
+    )
+  }
+
+  const busy = isTransient(error)
+  return new ApiError(
+    busy ? 503 : 502,
+    (busy
+      ? "Google's AI is busy right now. Please try again in a moment."
+      : 'The AI service could not complete the request.') +
+      (detail ? ` Details: ${detail}` : '')
+  )
+}
 
 async function generateJson(prompt) {
   const ai = getClient()
@@ -194,31 +219,7 @@ async function generateJson(prompt) {
     if (response || !isTransient(lastError)) break
   }
 
-  if (!response) {
-    // Show the real reason while developing locally only.
-    const detail =
-      process.env.NODE_ENV === 'production'
-        ? ''
-        : String(lastError?.message || lastError)
-            .replace(/\s+/g, ' ')
-            .slice(0, 300)
-
-    if (lastError?.timedOut) {
-      throw new ApiError(
-        504,
-        'The AI took too long to respond. Check your internet connection and try again.'
-      )
-    }
-
-    const busy = isTransient(lastError)
-    throw new ApiError(
-      busy ? 503 : 502,
-      (busy
-        ? 'Google\'s AI is busy right now. Please try again in a moment.'
-        : 'The AI service could not complete the request.') +
-        (detail ? ` Details: ${detail}` : '')
-    )
-  }
+  if (!response) throw toApiError(lastError)
 
   const text = response?.text
   if (!text) {
@@ -244,38 +245,161 @@ async function generateJson(prompt) {
 }
 
 // -----------------------------------------------------
-// Route factory: method check, rate limit, parse, call,
-// normalize, consistent errors.
+// Streaming: send text to the browser as Gemini writes it,
+// so the first words appear in about a second or two
+// instead of after the whole answer is finished.
 // -----------------------------------------------------
 
+const IDLE_TIMEOUT_MS = Number(process.env.GEMINI_IDLE_TIMEOUT_MS) || 20000
+
+// If something fails after text has started flowing, the HTTP status
+// can no longer change, so the error is appended to the text instead.
+export const STREAM_ERROR_MARK = '\u0001ERROR\u0001'
+
+export const OPTIONS_FORMAT =
+  'Output plain text only: exactly 3 versions, separated by a line containing ' +
+  'only ===. No numbering, labels, headings, markdown, or commentary.'
+
+async function streamText(prompt, res) {
+  const ai = getClient()
+
+  const models = [MODEL]
+  if (FALLBACK_MODEL && FALLBACK_MODEL !== MODEL) models.push(FALLBACK_MODEL)
+
+  let started = false
+  let lastError = null
+
+  const begin = () => {
+    started = true
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.setHeader('X-Accel-Buffering', 'no')
+  }
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let iterator
+
+      try {
+        const stream = await withTimeout(
+          ai.models.generateContentStream({
+            model,
+            contents: prompt,
+            config: buildConfig(model, { json: false }),
+          }),
+          REQUEST_TIMEOUT_MS
+        )
+
+        iterator = stream[Symbol.asyncIterator]()
+        let received = false
+
+        for (;;) {
+          const { value, done } = await withTimeout(
+            iterator.next(),
+            received ? IDLE_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+          )
+          if (done) break
+
+          const text = value?.text
+          if (!text) continue
+
+          if (!started) begin()
+          received = true
+          res.write(text)
+        }
+
+        if (!started) {
+          throw new ApiError(502, 'The AI service returned an empty response.')
+        }
+
+        res.end()
+        return
+      } catch (error) {
+        // Stop reading a stream that stalled or failed
+        Promise.resolve()
+          .then(() => iterator?.return?.())
+          .catch(() => {})
+
+        if (error instanceof ApiError) throw error
+
+        lastError = error
+        console.error(
+          `Gemini stream error (${model}, attempt ${attempt + 1}):`,
+          error?.message || error
+        )
+
+        if (started) {
+          res.write(STREAM_ERROR_MARK + toApiError(error).message)
+          res.end()
+          return
+        }
+
+        if (!isTransient(error)) break
+        if (attempt === 0) await sleep(800)
+      }
+    }
+
+    if (!isTransient(lastError)) break
+  }
+
+  throw toApiError(lastError)
+}
+
+// -----------------------------------------------------
+// Route factories: method check, rate limit, parse input,
+// consistent errors.
+// -----------------------------------------------------
+
+function prepare(req, res, parse) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST')
+    throw new ApiError(405, 'Method not allowed.')
+  }
+
+  rateLimit(req)
+
+  let body = req.body
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body)
+    } catch {
+      throw new ApiError(400, 'Request body must be valid JSON.')
+    }
+  }
+
+  return parse(body || {})
+}
+
+function sendError(res, error) {
+  if (error instanceof ApiError) {
+    return res.status(error.status).json({ error: error.message })
+  }
+  console.error('Unexpected API error:', error)
+  return res.status(500).json({ error: 'Something went wrong.' })
+}
+
+// Returns a complete JSON answer.
 export function createHandler({ parse, prompt, normalize }) {
   return async function handler(req, res) {
     try {
-      if (req.method !== 'POST') {
-        res.setHeader('Allow', 'POST')
-        throw new ApiError(405, 'Method not allowed.')
-      }
-
-      rateLimit(req)
-
-      let body = req.body
-      if (typeof body === 'string') {
-        try {
-          body = JSON.parse(body)
-        } catch {
-          throw new ApiError(400, 'Request body must be valid JSON.')
-        }
-      }
-
-      const input = parse(body || {})
+      const input = prepare(req, res, parse)
       const raw = await generateJson(prompt(input))
       return res.status(200).json(normalize(raw, input))
     } catch (error) {
-      if (error instanceof ApiError) {
-        return res.status(error.status).json({ error: error.message })
-      }
-      console.error('Unexpected API error:', error)
-      return res.status(500).json({ error: 'Something went wrong.' })
+      return sendError(res, error)
+    }
+  }
+}
+
+// Streams plain text as it is written.
+export function createStreamHandler({ parse, prompt }) {
+  return async function handler(req, res) {
+    try {
+      const input = prepare(req, res, parse)
+      await streamText(prompt(input), res)
+    } catch (error) {
+      return sendError(res, error)
     }
   }
 }

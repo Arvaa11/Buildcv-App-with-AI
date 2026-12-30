@@ -1,16 +1,15 @@
 import {
-  createHandler,
+  createStreamHandler,
   clean,
   required,
-  ApiError,
   DATA_NOTICE,
   NO_INVENTION,
 } from './_lib/gemini.js'
 
 const TONES = ['professional', 'friendly', 'confident']
 
-// Writes a tailored cover letter from the resume and job description.
-export default createHandler({
+// Streams a tailored cover letter as it is written.
+export default createStreamHandler({
   parse: (body) => ({
     resume: required(body.resume, 'Resume content', { min: 20, max: 12000 }),
     jobDescription: required(body.jobDescription, 'Job description', {
@@ -33,7 +32,7 @@ Write a ${tone} cover letter of 250 to 350 words.
 - Connect 2 or 3 of the strongest, most relevant points from the resume to the job description's needs.
 - Avoid cliches such as "I am writing to apply" and "passionate team player".
 - No bracketed placeholders. End with a short closing and sign off as ${fullName || 'the applicant'}.
-- Plain text paragraphs separated by blank lines. No markdown.
+- Output only the letter as plain text paragraphs separated by blank lines. No markdown, no subject line, no commentary.
 
 <resume>
 ${resume}
@@ -41,15 +40,5 @@ ${resume}
 
 <job_description>
 ${jobDescription}
-</job_description>
-
-Return strictly JSON: {"letter": "full letter text"}`,
-
-  normalize: (raw) => {
-    const letter = String(raw?.letter || '').trim().slice(0, 4000)
-    if (letter.length < 100) {
-      throw new ApiError(502, 'The AI did not return a complete letter. Try again.')
-    }
-    return { letter }
-  },
+</job_description>`,
 })

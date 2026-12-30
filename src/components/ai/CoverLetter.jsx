@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { callAi } from "../../utils/aiClient"
+import { streamAi } from "../../utils/aiClient"
 import { resumeToText } from "../../utils/resumeText"
 import {
   ErrorNote, Field, Panel, RunButton, inputClass,
@@ -28,15 +28,20 @@ function CoverLetter({ resume }) {
     setCopied(false)
 
     try {
-      const data = await callAi("cover-letter", {
-        resume: resumeToText(resume),
-        fullName: resume?.personal?.fullName || "",
-        jobDescription,
-        company,
-        role,
-        tone,
-      })
-      setLetter(data.letter)
+      // The letter appears word by word while it is being written
+      const text = await streamAi(
+        "cover-letter",
+        {
+          resume: resumeToText(resume),
+          fullName: resume?.personal?.fullName || "",
+          jobDescription,
+          company,
+          role,
+          tone,
+        },
+        (partial) => setLetter(partial)
+      )
+      setLetter(text.trim())
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -154,6 +159,7 @@ function CoverLetter({ resume }) {
               aria-label="Cover letter text"
               value={letter}
               onChange={(event) => setLetter(event.target.value)}
+              readOnly={loading}
               rows={18}
               className={inputClass}
             />
@@ -161,6 +167,7 @@ function CoverLetter({ resume }) {
               <button
                 type="button"
                 onClick={copy}
+                disabled={loading}
                 className="
                   rounded-lg border border-[#C7D2FE] bg-[#EEF2FF] px-3.5 py-2
                   text-[12px] font-bold text-[#4338CA] hover:bg-[#E0E7FF]
@@ -171,7 +178,9 @@ function CoverLetter({ resume }) {
                 {copied ? "Copied" : "Copy letter"}
               </button>
               <span className="text-[11px] text-[#718096]">
-                Check every detail before sending.
+                {loading
+                  ? "Writing your letter..."
+                  : "Check every detail before sending."}
               </span>
             </div>
           </Panel>

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import AiAssist from "../ai/AiAssist"
-import { callAi } from "../../utils/aiClient"
+import { parseOptions, streamAi } from "../../utils/aiClient"
 import { hasResumeContent, resumeToText } from "../../utils/resumeText"
 
 function PersonalInfo({ formData, setFormData, resumeContext }) {
@@ -923,12 +923,16 @@ function PersonalInfo({ formData, setFormData, resumeContext }) {
                   ? ""
                   : "Add a job title, experience, or skills first so the AI has something to work from."
               }
-              onRequest={async () => {
-                const data = await callAi("generate-summary", {
-                  resume: resumeToText(resumeContext),
-                  jobTitle: formData.jobTitle || "",
-                })
-                return data.suggestions
+              onRequest={async (report) => {
+                const text = await streamAi(
+                  "generate-summary",
+                  {
+                    resume: resumeToText(resumeContext),
+                    jobTitle: formData.jobTitle || "",
+                  },
+                  (partial) => report(parseOptions(partial))
+                )
+                return parseOptions(text, true)
               }}
               onApply={(summary) =>
                 setFormData((previous) => ({ ...previous, summary }))

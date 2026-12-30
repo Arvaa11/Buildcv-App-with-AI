@@ -26,13 +26,22 @@ function AiAssist({
     setError("")
     setOptions([])
 
-    try {
-      const result = await onRequest()
+    // Ignore updates if the user dismissed or re-requested meanwhile
+    const normalize = (items) =>
+      items.map((item) =>
+        typeof item === "string"
+          ? { text: item, complete: true }
+          : item
+      )
 
-      // Ignore the result if the user dismissed or re-requested
+    try {
+      const result = await onRequest((partial) => {
+        if (current === requestId.current) setOptions(normalize(partial))
+      })
+
       if (current !== requestId.current) return
 
-      setOptions(result)
+      setOptions(normalize(result))
     } catch (requestError) {
       if (current !== requestId.current) return
       setError(requestError.message)
@@ -105,21 +114,29 @@ function AiAssist({
                 className="rounded-xl border border-[#E2E8F0] bg-white p-3.5"
               >
                 <p className="whitespace-pre-line text-[13px] leading-6 text-[#1F2937]">
-                  {option}
+                  {option.text}
+                  {!option.complete && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse bg-[#6366F1] motion-reduce:animate-none"
+                    />
+                  )}
                 </p>
 
-                <button
-                  type="button"
-                  onClick={() => apply(option)}
-                  className="
-                    mt-2.5 rounded-lg bg-[#4F46E5] px-3 py-1.5
-                    text-[12px] font-bold text-white transition-colors
-                    hover:bg-[#4338CA] focus-visible:outline-none
-                    focus-visible:ring-4 focus-visible:ring-[#C7D2FE]
-                  "
-                >
-                  {applyLabel}
-                </button>
+                {option.complete && (
+                  <button
+                    type="button"
+                    onClick={() => apply(option.text)}
+                    className="
+                      mt-2.5 rounded-lg bg-[#4F46E5] px-3 py-1.5
+                      text-[12px] font-bold text-white transition-colors
+                      hover:bg-[#4338CA] focus-visible:outline-none
+                      focus-visible:ring-4 focus-visible:ring-[#C7D2FE]
+                    "
+                  >
+                    {applyLabel}
+                  </button>
+                )}
               </div>
             ))}
 

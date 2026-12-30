@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import AiAssist from "../ai/AiAssist"
-import { callAi } from "../../utils/aiClient"
+import { parseOptions, streamAi } from "../../utils/aiClient"
 
 function Experience({ formData, setFormData }) {
   const [experiences, setExperiences] = useState(
@@ -731,13 +731,17 @@ function Experience({ formData, setFormData }) {
                         ? "Write a rough draft first, then improve it."
                         : ""
                     }
-                    onRequest={async () => {
-                      const data = await callAi("enhance-bullet", {
-                        draft: experience.description,
-                        jobTitle: experience.jobTitle || experience.position || "",
-                        company: experience.company || "",
-                      })
-                      return data.suggestions
+                    onRequest={async (report) => {
+                      const text = await streamAi(
+                        "enhance-bullet",
+                        {
+                          draft: experience.description,
+                          jobTitle: experience.jobTitle || experience.position || "",
+                          company: experience.company || "",
+                        },
+                        (partial) => report(parseOptions(partial))
+                      )
+                      return parseOptions(text, true)
                     }}
                     onApply={(text) =>
                       updateExperience(
